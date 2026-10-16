@@ -361,7 +361,12 @@ function buildExercises(records: ExRecord[]): AnyObj[] {
   // Group by (category, name, instanceId)
   const groups = new Map<string, ExRecord[]>()
   for (const rec of sorted) {
-    const instId = (rec.extra.instanceId as string) ?? '_'
+    // instanceId は Notion に保存されない（memo の __EXTRA__ は書き込み時に除去）ため、
+    // 同一セッション内の同じ種目2回目を order → start_time で区別する。
+    // これが無いと2回分が1グループに合流し、setNumber順で交互(1,1,2,2,3,3)に並ぶ。
+    const instId = (rec.extra.instanceId as string | undefined)
+      ?? (rec.order != null ? `${rec.sessionId}-o${rec.order}` : undefined)
+      ?? (rec.startTime ? `${rec.sessionId}-t${rec.startTime}` : '_')
     const key    = `${rec.category}\x00${rec.name}\x00${instId}`
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(rec)
