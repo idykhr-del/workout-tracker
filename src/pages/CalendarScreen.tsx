@@ -20,6 +20,7 @@ interface EditSet {
   grip: string
   memo: string
   timestamp: string
+  restOverSeconds?: number   // 編集不可。保存時に引き継ぐ
 }
 
 interface EditExercise {
@@ -27,6 +28,10 @@ interface EditExercise {
   name: string
   instanceId?: string
   sets: EditSet[]
+  // 以下は編集不可。保存時に引き継ぐ
+  order?: number
+  startTime?: string | null
+  endTime?: string | null
 }
 
 interface EditState {
@@ -675,6 +680,9 @@ export default function CalendarScreen({ data, onUpdateSession }: Props) {
         category:   ex.category,
         name:       ex.name,
         instanceId: ex.instanceId,
+        order:      ex.order,
+        startTime:  ex.startTime,
+        endTime:    ex.endTime,
         sets: ex.sets.map(set => ({
           id:              set.id,
           weight:          set.weight          != null ? String(set.weight)          : '',
@@ -685,6 +693,7 @@ export default function CalendarScreen({ data, onUpdateSession }: Props) {
           grip:            set.grip            ?? '',
           memo:            set.memo            ?? '',
           timestamp:       set.timestamp,
+          restOverSeconds: set.restOverSeconds,
         })),
       })),
     })
@@ -711,6 +720,9 @@ export default function CalendarScreen({ data, onUpdateSession }: Props) {
           category:   ex.category,
           name:       ex.name,
           instanceId: ex.instanceId,
+          order:      ex.order,
+          startTime:  ex.startTime,
+          endTime:    ex.endTime,
           sets: ex.sets
             .map(s => ({
               id:              s.id,
@@ -722,6 +734,7 @@ export default function CalendarScreen({ data, onUpdateSession }: Props) {
               incline:         s.incline         ? parseFloat(s.incline)         : undefined,
               grip:            s.grip            || undefined,
               memo:            s.memo            || undefined,
+              restOverSeconds: s.restOverSeconds,
             })),
         }))
         .filter(ex => ex.sets.length > 0),

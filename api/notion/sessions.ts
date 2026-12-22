@@ -290,11 +290,11 @@ function buildExerciseProps(
   exStartTime?: string | null,
   exEndTime?: string | null,
 ): AnyObj {
-  const { memo: userMemo, weight, reps } = set as Record<string, unknown>
+  const { memo: userMemo, weight, reps, restOverSeconds } = set as Record<string, unknown>
 
   // ── Strict whitelist: columns in workout_exercises DB ──
   // Name | session_id | session_relation | category | setNumber | weight | reps | memo | date
-  // order | start_time | end_time (newly added)
+  // order | start_time | end_time | rest_over_seconds
   const props: AnyObj = {
     Name:       titleProp(exName),
     session_id: textProp(sessionOriginalId),
@@ -306,6 +306,8 @@ function buildExerciseProps(
     memo:       textProp(cleanMemo(userMemo as string | undefined)),
     date:       dateProp(sessionDate),
     order:      numProp(typeof exOrder === 'number' ? exOrder : undefined),
+    // 直前のレストが2分を超えた秒数。超過がなければ null
+    rest_over_seconds: numProp(typeof restOverSeconds === 'number' ? restOverSeconds : undefined),
   }
 
   // Date props: only include when a valid value exists
@@ -333,6 +335,7 @@ interface ExRecord {
   order?:     number
   startTime?: string
   endTime?:   string
+  restOverSeconds?: number
 }
 
 function pageToExRecord(page: NotionPage): ExRecord {
@@ -351,6 +354,7 @@ function pageToExRecord(page: NotionPage): ExRecord {
     order:     getNum(page, 'order'),
     startTime: getDateStr(page, 'start_time') || undefined,
     endTime:   getDateStr(page, 'end_time')   || undefined,
+    restOverSeconds: getNum(page, 'rest_over_seconds'),
   }
 }
 
@@ -398,6 +402,7 @@ function buildExercises(records: ExRecord[]): AnyObj[] {
         calories:        r.extra.calories         as number | undefined,
         grip:            r.extra.grip             as string | undefined,
         memo:            r.userMemo,
+        restOverSeconds: r.restOverSeconds,
       })),
     })
   }

@@ -22,6 +22,7 @@
  *       grip?:            string
  *       timestamp?:       string
  *       memo?:            string
+ *       restOverSeconds?: number
  *     }
  *     date: string                 // session.date (YYYY-MM-DD)
  *   }
@@ -83,6 +84,7 @@ interface ExSet {
   grip?:            string
   timestamp?:       string
   memo?:            string
+  restOverSeconds?: number
 }
 
 interface ReqBody {
@@ -104,7 +106,7 @@ interface ReqBody {
 function buildProps(body: ReqBody): Record<string, unknown> {
   const { sessionId, category, name, setNumber, set, date, sessionNotionId,
           order, startTime, endTime } = body
-  const { memo: userMemo, weight, reps } = set
+  const { memo: userMemo, weight, reps, restOverSeconds } = set
 
   const props: Record<string, unknown> = {
     Name:       titleProp(name),
@@ -117,6 +119,8 @@ function buildProps(body: ReqBody): Record<string, unknown> {
     memo:       textProp(cleanMemo(userMemo)),
     date:       dateProp(date),
     order:      numProp(typeof order === 'number' ? order : undefined),
+    // 直前のレストが2分を超えた秒数。超過がなければ null
+    rest_over_seconds: numProp(typeof restOverSeconds === 'number' ? restOverSeconds : undefined),
   }
 
   // Date props — only add when a valid ISO value exists

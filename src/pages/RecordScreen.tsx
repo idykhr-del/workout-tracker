@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import type { Category, WorkoutSession, ExerciseEntry, WorkoutSet, SessionNote } from '../types'
+import type { Category, WorkoutSession, ExerciseEntry, WorkoutSet, SessionNote, RestTimer } from '../types'
 import {
   CATEGORIES,
   CATEGORY_ICONS,
@@ -17,6 +17,8 @@ import {
   type UsageMap,
 } from '../utils/storage'
 import { calcStrengthSetCalories, calcCardioSetCalories } from '../utils/calorieCalc'
+import { formatElapsed, restOverSeconds, withoutRestTimer } from '../utils/restTimer'
+import RestTimerBanner from '../components/RestTimerBanner'
 
 interface Props {
   onSaveSession: (session: WorkoutSession) => void
@@ -242,16 +244,6 @@ function computePRTarget(
            planSets, remainingSets, refReps, reqWeight, tooHard }
 }
 
-function formatElapsed(sec: number): string {
-  if (sec < 0) sec = 0
-  const h = Math.floor(sec / 3600)
-  const m = Math.floor((sec % 3600) / 60)
-  const s = sec % 60
-  return h > 0
-    ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-    : `${m}:${String(s).padStart(2, '0')}`
-}
-
 // ── Component ────────────────────────────────────────────────────────
 
 export default function RecordScreen({
@@ -278,9 +270,10 @@ export default function RecordScreen({
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
 
   // ── Navigation state ──────────────────────────────────────────────
-  const [selectedCategory, setSelectedCategory] = useState<Category>('胸')
-  const [selectedExercise, setSelectedExercise] = useState<string>(() => DEFAULT_EXERCISES['胸'][0])
-  const [currentInstanceId, setCurrentInstanceId] = useState(() => crypto.randomUUID())
+  // レスト計測中の下書きを復元したときは、その種目を選択した状態から始める
+  const [selectedCategory, setSelectedCategory] = useState<Category>(() => session.restTimer?.category ?? '胸')
+  const [selectedExercise, setSelectedExercise] = useState<string>(() => session.restTimer?.name ?? DEFAULT_EXERCISES['胸'][0])
+  const [currentInstanceId, setCurrentInstanceId] = useState<string>(() => session.restTimer?.instanceId ?? crypto.randomUUID())
   const [isMemoMode, setIsMemoMode] = useState(false)
 
   // ── Input state ───────────────────────────────────────────────────
@@ -424,6 +417,11 @@ export default function RecordScreen({
         if (!merged || merged === prev) return prev
         // Restore started state if the merged draft has a startTime
         if (merged.startTime) setIsWorkoutStarted(true)
+        if (merged.restTimer) {
+          setSelectedCategory(merged.restTimer.category)
+          setSelectedExercise(merged.restTimer.name)
+          setCurrentInstanceId(merged.restTimer.instanceId)
+        }
         return merged
       })
     })
@@ -493,6 +491,28 @@ export default function RecordScreen({
     }
   }
 
+  // ── Rest timer ────────────────────────────────────────────────────
+  /** セット追加後の計測状態。有酸素と過去日時の記録では計測しない */
+  const restTimerFrom = (setId: string, instanceId: string, startedAt: number): RestTimer | undefined =>
+    isCardio || useCustomDateTime
+      ? undefined
+      : { startedAt, setId, instanceId, name: selectedExercise, category: selectedCategory }
+
+  /** 今の入力対象（同じ種目・現在日時）に対応する計測だけを返す */
+  const activeRestTimer =
+    isWorkoutStarted && !isCardio && !useCustomDateTime && session.restTimer?.instanceId === currentInstanceId
+      ? session.restTimer
+      : undefined
+
+  const toggleRestStop = () => {
+    if (!session.restTimer) return
+    const { stoppedAt, ...running } = session.restTimer
+    updateSession({
+      ...session,
+      restTimer: stoppedAt != null ? running : { ...running, stoppedAt: Date.now() },
+    })
+  }
+
   // ── Workout start ─────────────────────────────────────────────────
   const startWorkout = () => {
     const now    = new Date()
@@ -545,7 +565,11 @@ export default function RecordScreen({
       .slice()
       .sort((a, b) => (a.order ?? 999) - (b.order ?? 999))
       .map((e, i) => ({ ...e, order: i + 1 }))
-    updateSession({ ...session, exercises: reordered })
+    updateSession({
+      ...session,
+      exercises: reordered,
+      restTimer: session.restTimer?.setId === setId ? undefined : session.restTimer,
+    })
     setDeleteConfirmId(null)
     if (editingSetId === setId) clearSetInputs()
   }
@@ -558,7 +582,7 @@ export default function RecordScreen({
     if (!editingSetId) {
       const lastTs = getLastSetTimestamp(session)
       if (lastTs && Date.now() - new Date(lastTs).getTime() >= FIVE_HOURS_MS) {
-        onSaveSession({ ...session, endTime: new Date().toTimeString().slice(0, 5) })
+        onSaveSession({ ...withoutRestTimer(session), endTime: new Date().toTimeString().slice(0, 5) })
         clearDraft()
         const splitSet = buildNewSet()
         const newInstId = crypto.randomUUID()
@@ -578,6 +602,7 @@ export default function RecordScreen({
             startTime:  splitNowIso,
             endTime:    splitNowIso,
           }],
+          restTimer: restTimerFrom(splitSet.id, newInstId, splitNow.getTime()),
         })
         clearSetInputs()
         showToast('前回のトレーニングから5時間以上経過したため、新しいセッションを開始しました')
@@ -586,9 +611,16 @@ export default function RecordScreen({
     }
 
     // ── Normal add / update ──────────────────────────────────────
-    const newSet  = buildNewSet(editingSetId ?? undefined)
-    const nowIso  = new Date().toISOString()
+    const now     = Date.now()
+    const nowIso  = new Date(now).toISOString()
     const ex      = currentExerciseEntry()
+    const newSet: WorkoutSet = {
+      ...buildNewSet(editingSetId ?? undefined),
+      // 編集では元の値を引き継ぎ、新規追加では直前のレストの超過を持たせる
+      restOverSeconds: editingSetId
+        ? ex?.sets.find(s => s.id === editingSetId)?.restOverSeconds
+        : activeRestTimer && restOverSeconds(activeRestTimer, now),
+    }
     let updatedExercises: ExerciseEntry[]
     if (ex) {
       updatedExercises = session.exercises.map(e => {
@@ -617,7 +649,11 @@ export default function RecordScreen({
         },
       ]
     }
-    updateSession({ ...session, exercises: updatedExercises })
+    updateSession({
+      ...session,
+      exercises: updatedExercises,
+      restTimer: editingSetId ? session.restTimer : restTimerFrom(newSet.id, currentInstanceId, now),
+    })
 
     if (!editingSetId) {
       const alreadyIn = session.exercises.some(
@@ -659,7 +695,7 @@ export default function RecordScreen({
     if (totalSets === 0) return
     const totalCal = sessionCalSummary.total
     const finished = {
-      ...session,
+      ...withoutRestTimer(session),
       endTime: new Date().toTimeString().slice(0, 5),
       rating,
       memo: finishMemo,
@@ -750,6 +786,9 @@ export default function RecordScreen({
           <span className="text-accentGreen text-xs font-mono ml-1">{formatElapsed(elapsedSeconds)}</span>
         </div>
       )}
+
+      {/* ── Rest timer（スクロール領域の外に置き、常に表示する） ── */}
+      {activeRestTimer && <RestTimerBanner timer={activeRestTimer} onToggleStop={toggleRestStop} />}
 
       <div className="flex-1 overflow-y-auto pb-2">
 
@@ -1180,7 +1219,7 @@ export default function RecordScreen({
                       setIsMemoMode(false)
                       setSelectedCategory(ex.category)
                       setSelectedExercise(ex.name)
-                      setCurrentInstanceId((ex.instanceId ?? crypto.randomUUID()) as ReturnType<typeof crypto.randomUUID>)
+                      setCurrentInstanceId(ex.instanceId ?? crypto.randomUUID())
                       clearSetInputs()
                     }}
                     className="w-full flex items-center justify-between px-4 py-3 text-left"

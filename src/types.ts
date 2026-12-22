@@ -19,6 +19,21 @@ export interface WorkoutSet {
   grip?: string        // ラットプルダウン グリップ種類
   timestamp: string
   memo?: string
+  /** 直前のレストが上限（2分）を超えた秒数。超過がなければ undefined */
+  restOverSeconds?: number
+}
+
+/** セット間レストの計測状態。下書きにだけ保存し、完了セッションには残さない */
+export interface RestTimer {
+  /** 開始時刻（epoch ms） */
+  startedAt: number
+  /** 「セット開始」を押した時刻（epoch ms）。計測中は undefined */
+  stoppedAt?: number
+  /** 計測の起点になったセットの id */
+  setId: string
+  instanceId: string
+  name: string
+  category: Category
 }
 
 export interface ExerciseEntry {
@@ -50,6 +65,7 @@ export interface WorkoutSession {
   exercises: ExerciseEntry[]
   notes?: SessionNote[]
   totalCalories?: number   // セッション全体の推定消費カロリー (kcal)
+  restTimer?: RestTimer    // 計測中のレスト（下書き専用）
 }
 
 export interface CustomExercise {
